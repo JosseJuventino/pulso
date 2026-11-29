@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 import os
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -104,32 +104,61 @@ class Usage:
     def summary(self, days, today=None):
         today = today or date.today()
         start = today - timedelta(days=days - 1) if days else date.min
-        month = today.replace(day=1)
-        daily, models = Counter(), Counter()
-        sessions, turns, seen = set(), set(), set()
-        totals = [0, 0, 0]
-        monthly = 0
-        quota = None
+        prior_start = start - timedelta(days=days)
+        events = list(self.unique_events(today))
+        current = Period()
+        previous = Period()
+        for event in events:
+            day = event[2]
+            if day >= start:
+                current.add(event)
+            elif day >= prior_start:
+                previous.add(event)
+        monthly = sum(e[-1][0] + e[-1][1] for e in events if e[2] >= today.replace(day=1))
+        quotas = (item.quota for item in self.files.values() if item.quota)
+        quota = max(quotas, default=None, key=lambda q: q[0])
+        return dict(totals=current.totals, input_daily=current.input_daily,
+                    output_daily=current.output_daily, model_io=dict(current.model_io),
+                    monthly=monthly, hours=current.hours, previous=previous.comparison(),
+                    sessions=len(current.sessions), turns=len(current.turns), quota=quota,
+                    errors=self.unreadable)
+
+    def unique_events(self, today):
+        seen = set()
         for item in self.files.values():
-            if item.quota and (quota is None or item.quota[0] > quota[0]):
-                quota = item.quota
-            for stamp, cumulative, day, model, session, turn, delta in item.events:
-                # Archived copies and forks may repeat the same original accounting event.
-                key = (stamp, cumulative, turn)
-                if key in seen or day > today:
-                    continue
-                seen.add(key)
-                amount = delta[0] + delta[1]
-                if day >= month:
-                    monthly += amount
-                if day < start:
-                    continue
-                daily[day] += amount
-                models[model] += amount
-                sessions.add(session)
-                if turn:
-                    turns.add(turn)
-                for i, n in enumerate(delta):
-                    totals[i] += n
-        return dict(totals=totals, daily=daily, models=models, monthly=monthly,
-                    sessions=len(sessions), turns=len(turns), quota=quota, errors=self.unreadable)
+            for event in item.events:
+                stamp, cumulative, day, _, session, turn, _ = event
+                key = (stamp, cumulative, turn or session)
+                if day <= today and key not in seen:
+                    seen.add(key)
+                    yield event
+
+
+class Period:
+    def __init__(self):
+        self.input_daily = Counter()
+        self.output_daily = Counter()
+        self.model_io = defaultdict(lambda: (0, 0))
+        self.hours = Counter()
+        self.sessions = set()
+        self.turns = set()
+        self.totals = [0, 0, 0]
+
+    def add(self, event):
+        stamp, _, day, model, session, turn, delta = event
+        incoming, outgoing, _ = delta
+        self.input_daily[day] += incoming
+        self.output_daily[day] += outgoing
+        self.hours[day.weekday(), datetime.fromtimestamp(stamp).hour] += incoming + outgoing
+        prior_in, prior_out = self.model_io[model]
+        self.model_io[model] = prior_in + incoming, prior_out + outgoing
+        self.sessions.add(session)
+        if turn:
+            self.turns.add(turn)
+        for i, value in enumerate(delta):
+            self.totals[i] += value
+
+    def comparison(self):
+        if self.sessions:
+            return self.totals[0], self.totals[1], len(self.sessions), len(self.turns)
+        return None
