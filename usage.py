@@ -32,36 +32,53 @@ class Rollout:
             return
         if kind == "session_meta":
             self.session = data.get("id") or self.session
-            self.provider = data.get("model_provider") or ""
+            self.provider = (data.get("model_provider") or "").lower()
         elif kind == "turn_context":
             self.model = data.get("model") or "Sin identificar"
             self.turn = data.get("turn_id") or ""
-        elif kind == "event_msg" and data.get("type") == "token_count":
-            if self.provider.lower() != "openai":
-                return
-            stamp = datetime.fromisoformat(record["timestamp"])
-            local_day = stamp.astimezone().date()
-            limit = data.get("rate_limits")
-            if isinstance(limit, dict) and limit.get("limit_id") in ("codex", None):
-                if limit.get("primary") or limit.get("secondary"):
-                    self.quota = (stamp.timestamp(), limit)
-            info = data.get("info") or {}
-            total = info.get("total_token_usage")
-            last = info.get("last_token_usage")
-            if not isinstance(total, dict):
-                return
-            current = tuple(int(total.get(k) or 0) for k in FIELDS)
-            if current == self.previous:
-                return
-            if self.previous is not None and all(a >= b for a, b in zip(current, self.previous)):
-                delta = tuple(a - b for a, b in zip(current, self.previous))
-            else:
-                source = last if isinstance(last, dict) else total
-                delta = tuple(max(0, int(source.get(k) or 0)) for k in FIELDS)
-            self.previous = current
-            if delta[0] + delta[1]:
-                self.events.append((stamp.timestamp(), current, local_day, self.model,
-                                    self.session, self.turn, delta))
+        elif (kind, data.get("type"), self.provider) == ("event_msg", "token_count", "openai"):
+            self.record_count(datetime.fromisoformat(record["timestamp"]), data)
+
+    def record_count(self, stamp, data):
+        limit = data.get("rate_limits")
+        if isinstance(limit, dict) and limit.get("limit_id") in ("codex", None):
+            if limit.get("primary") or limit.get("secondary"):
+                self.quota = stamp.timestamp(), limit
+        info = data.get("info") or {}
+        total = info.get("total_token_usage")
+        if not isinstance(total, dict):
+            return
+        current = counters(total)
+        delta = increments(current, self.previous, info.get("last_token_usage"))
+        self.previous = current
+        if sum(delta[:2]):
+            self.events.append((stamp.timestamp(), current, stamp.astimezone().date(),
+                                self.model, self.session, self.turn, delta))
+
+    def read_tail(self, path):
+        with path.open("rb") as stream:
+            stream.seek(self.offset)
+            for line in stream:
+                if not line.endswith(b"\n"):
+                    break
+                self.offset += len(line)
+                if any(tag in line for tag in (b'"session_meta"', b'"turn_context"', b'"token_count"')):
+                    try:
+                        self.consume(json.loads(line))
+                    except (ValueError, KeyError, TypeError, AttributeError):
+                        continue
+
+
+def counters(source):
+    return tuple(max(0, int(source.get(k) or 0)) for k in FIELDS)
+
+
+def increments(current, previous, last):
+    if previous is not None:
+        delta = tuple(a - b for a, b in zip(current, previous))
+        if min(delta) >= 0:
+            return delta
+    return counters(last) if isinstance(last, dict) else current
 
 
 class Usage:
@@ -79,27 +96,19 @@ class Usage:
             del self.files[missing]
         for path in paths:
             try:
-                stat = path.stat()
-                item = self.files.get(path)
-                if (item is None or item.file_id != stat.st_ino or stat.st_size < item.offset
-                        or (stat.st_size == item.offset and stat.st_mtime_ns != item.changed)):
-                    item = self.files[path] = Rollout(file_id=stat.st_ino, session=path.stem)
-                if item.offset == stat.st_size:
-                    continue
-                with path.open("rb") as stream:
-                    stream.seek(item.offset)
-                    for line in stream:
-                        if not line.endswith(b"\n"):
-                            break  # An active writer can be partway through its last record.
-                        item.offset += len(line)
-                        if any(tag in line for tag in (b'"session_meta"', b'"turn_context"', b'"token_count"')):
-                            try:
-                                item.consume(json.loads(line))
-                            except (ValueError, KeyError, TypeError, AttributeError):
-                                continue
-                item.changed = stat.st_mtime_ns
+                self.refresh_file(path)
             except OSError:
                 self.unreadable += 1
+
+    def refresh_file(self, path):
+        stat = path.stat()
+        item = self.files.get(path)
+        if (item is None or item.file_id != stat.st_ino or stat.st_size < item.offset
+                or (stat.st_size == item.offset and stat.st_mtime_ns != item.changed)):
+            item = self.files[path] = Rollout(file_id=stat.st_ino, session=path.stem)
+        if item.offset < stat.st_size:
+            item.read_tail(path)
+        item.changed = stat.st_mtime_ns
 
     def summary(self, days, today=None):
         today = today or date.today()
@@ -121,6 +130,8 @@ class Usage:
                     output_daily=current.output_daily, model_io=dict(current.model_io),
                     monthly=monthly, hours=current.hours, previous=previous.comparison(),
                     sessions=len(current.sessions), turns=len(current.turns), quota=quota,
+                    session_daily={day: len(ids) for day, ids in current.session_days.items()},
+                    turn_daily={day: len(ids) for day, ids in current.turn_days.items()},
                     errors=self.unreadable)
 
     def unique_events(self, today):
@@ -142,6 +153,8 @@ class Period:
         self.hours = Counter()
         self.sessions = set()
         self.turns = set()
+        self.session_days = defaultdict(set)
+        self.turn_days = defaultdict(set)
         self.totals = [0, 0, 0]
 
     def add(self, event):
@@ -153,8 +166,10 @@ class Period:
         prior_in, prior_out = self.model_io[model]
         self.model_io[model] = prior_in + incoming, prior_out + outgoing
         self.sessions.add(session)
+        self.session_days[day].add(session)
         if turn:
             self.turns.add(turn)
+            self.turn_days[day].add(turn)
         for i, value in enumerate(delta):
             self.totals[i] += value
 

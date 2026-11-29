@@ -4,9 +4,14 @@ Monitor de consola para Windows. Muestra el uso de CPU, memoria y disco del sist
 
 Ejecuta `pulso` en Warp o PowerShell. Usa **1**, **2**, **3** o **4** para cambiar entre 7 días, 30 días, 90 días y todo el historial. **M** cambia la meta mensual. **Q** o **Esc** cierra el panel.
 
+**P** alterna entre el panel y la vista de PC, que incluye los cinco procesos que más RAM ocupan. **H** abre o cierra el mapa horario ampliado. Los dos gráficos se muestran lado a lado en ventanas de al menos 84 columnas. En ventanas pequeñas, **H** permite ver el mapa completo.
+
+Las barras claras muestran tokens de entrada y las azules, tokens de salida. Ambas series usan su propia escala y muestran su pico. Las tarjetas comparan con el período anterior cuando hay registros y una base mayor que cero. El mapa agrupa la suma de tokens de entrada y salida por día de semana y hora local. Las minigráficas de sesiones y turnos cuentan identificadores distintos por día.
+
 ~~~powershell
 pulso --resumen
 pulso --dias 7
+pulso --pc
 pulso --meta 5000000 --resumen
 pulso --meta 0 --resumen
 ~~~
