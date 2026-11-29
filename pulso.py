@@ -10,7 +10,7 @@ from pathlib import Path
 
 import psutil
 from rich.console import Console
-from rich.live import Live
+from screen import terminal_screen, viewport
 
 from usage import Usage
 from views import PERIODS, activity_page, dashboard, pc_page, top_memory
@@ -69,7 +69,8 @@ class Monitor:
         self.usage = Usage()
         self.scan_at = 0
 
-    def render(self, interactive):
+    def render(self, interactive, canvas=None):
+        canvas = canvas or self.console
         if time.monotonic() >= self.scan_at:
             if self.page == "pc":
                 self.processes = top_memory()
@@ -78,10 +79,10 @@ class Monitor:
                 self.report = self.usage.summary(self.days)
             self.scan_at = time.monotonic() + 5
         if self.page == "pc":
-            return pc_page(self.processes, interactive)
+            return pc_page(self.processes, interactive, canvas.height)
         if self.page == "hours":
-            return activity_page(self.report, self.days, self.console.width)
-        return dashboard(self.report, self.days, self.goal, self.console, interactive)
+            return activity_page(self.report, self.days, canvas.width, canvas.height)
+        return dashboard(self.report, self.days, self.goal, canvas, interactive)
 
     def navigate(self, key):
         if key in PERIODS:
@@ -94,9 +95,10 @@ class Monitor:
         self.scan_at = 0
 
     def watch(self):
-        with Live(console=self.console, screen=True, auto_refresh=False) as live:
+        with terminal_screen(self.console.file) as screen:
             while True:
-                live.update(self.render(True), refresh=True)
+                screen.resize(*viewport(self.console.file))
+                screen.paint(self.render(True, screen.canvas))
                 key = read_key()
                 if key in ("m", "q", "\x1b"):
                     return key

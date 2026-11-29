@@ -9,3 +9,9 @@
 | Comprobar el cálculo de incrementos | Mutator encontró dos variantes supervivientes. Se añadió un caso con caché constante y eventos repetidos. Se detectaron las tres mutaciones seleccionadas de esta función. En Windows se usaron copias aisladas para los trabajadores de Mutator. |
 | Revisar el código con las herramientas de ub-mode | Pasaron nueve pruebas. Crapper dio un máximo de 9.8 y Dryer no encontró duplicación al umbral de 0.8 en los tres módulos de la aplicación. |
 | Verificar la instalación y empaquetar | Se ejecutó el comando instalado con estadísticas reales y se generó una vista previa del panel. Se conservó el historial en la rama local main. El proyecto carecía de un remoto configurado. |
+
+## Ajuste de pantalla en Warp
+
+Se reprodujeron dos problemas de tamaño con pruebas: el diseño anterior ocupaba 30 filas en una ventana de 14 y aprovechaba solo 21 en una ventana de 34. El panel ahora mide el área disponible, reserva margen lateral y distribuye las filas entre los gráficos. El modo compacto mantiene las métricas y los atajos a la vista.
+
+El dibujo interactivo compara cada fila con la anterior y escribe los cambios juntos usando posiciones absolutas. Una vista idéntica genera cero escrituras. Se verificaron el borrado de filas sobrantes, el redimensionado y la restauración de la pantalla al salir. Pasaron 13 pruebas. También se abrió la aplicación en Warp y se recorrieron las vistas principal, horaria y de PC. La vista principal aprovechó las 39 filas disponibles.

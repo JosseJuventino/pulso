@@ -108,34 +108,50 @@ def plot_rows(values, height, color, invert=False):
     return rows[::-1] if invert else rows
 
 
-def timeline(data, days, width):
+def bar_widths(values, width):
+    """Give each time bucket its proportional share of the horizontal axis."""
+    n = len(values)
+    return [value for i, value in enumerate(values)
+            for _ in range((i + 1) * width // n - i * width // n)]
+
+
+def timeline(data, days, width, height=9):
     today = date.today()
     first = first_day(data, days)
     span = (today - first).days + 1
     count = max(1, width - 3)
     incoming, step = buckets(data["input_daily"], first, span, count)
     outgoing, _ = buckets(data["output_daily"], first, span, count)
+    incoming, outgoing = bar_widths(incoming, count), bar_widths(outgoing, count)
+    graph_rows = max(2, height - 4)
+    above = (graph_rows + 1) // 2
     return Group(heading("Tokens por día"), Text.assemble(("Entrada ", WHITE), (compact(max(incoming)), DIM),
                  ("   Salida ", BLUE), (compact(max(outgoing)), DIM), ("   · picos", DIM)),
-                 *plot_rows(incoming, 3, WHITE), Text("─" * len(incoming), style=EDGE),
-                 *plot_rows(outgoing, 2, BLUE, invert=True),
+                 *plot_rows(incoming, above, WHITE), Text("─" * len(incoming), style=EDGE),
+                 *plot_rows(outgoing, graph_rows - above, BLUE, invert=True),
                  Text(f"{first:%d/%m} — {today:%d/%m}  ·  {step} d/barra", style=DIM))
 
 
-def heatmap(hours, width):
-    step = 2 if width >= 53 else 1
+def heatmap(hours, width, height=9):
+    grid_width = max(24, width - 5)
+    edges = [h * grid_width // 24 for h in range(25)]
     peak = max(hours.values(), default=1)
     rows = [heading("Actividad por hora")]
     shades = ("#29323d", "#586c81", "#7694b5", "#9dc7ec", "#e3f0fc")
     for d, label in enumerate(WEEK):
-        line = Text(label + "  ", style=DIM)
+        cells = Text()
         for h in range(24):
             n = hours[d, h]
             level = math.ceil(4 * n / peak)
-            cell = "▪░▒▓█"[level]
-            line.append(cell.ljust(step), style=shades[level])
-        rows.append(line)
-    scale = "".join(str(h).ljust(6 * step) for h in (0, 6, 12, 18)).rstrip()
+            cell = edges[h + 1] - edges[h]
+            ink = max(1, cell - 1)
+            cells.append(("█" * ink).ljust(cell), style=shades[level])
+        usable = max(7, height - 2)
+        row_height = (d + 1) * usable // 7 - d * usable // 7
+        for r in range(row_height):
+            prefix = label if r == row_height // 2 else "  "
+            rows.append(Text.assemble((prefix + "  ", DIM), cells))
+    scale = "".join(str(h).ljust(edges[h + 6] - edges[h]) for h in (0, 6, 12, 18)).rstrip()
     return Group(*rows, Text("    " + scale, style=DIM))
 
 
@@ -191,14 +207,29 @@ def footer():
     return Text("1–4 Período   P PC   H Horas   M Meta   Q Salir", style=DIM)
 
 
-def activity_page(data, days, width):
+def activity_page(data, days, width, height=24):
     hours = data["hours"]
     peak = "Sin actividad en este período"
     if hours:
         day, hour = max(hours, key=hours.get)
         peak = f"Hora pico: {WEEK[day]} {hour:02}:00  ·  {exact(hours[day, hour])} tokens"
-    return Group(header(days), footer(), Text(""), heatmap(hours, width),
-                 Text(""), Text(peak, style=GREEN), Text("Intensidad por tokens, hora local.", style=DIM))
+    return Group(header(days), footer(), heatmap(hours, width, max(9, height - 5)),
+                 Text(peak, style=GREEN), Text("Intensidad por tokens, hora local.", style=DIM))
+
+
+def compact_dashboard(data, days, goal, strip, width, height):
+    incoming, outgoing, cached = data["totals"]
+    content = [header(days), footer(), strip,
+               Text(f"Entrada {compact(incoming)}   Salida {compact(outgoing)}", style=WHITE),
+               Text(f"Caché {compact(cached)}   Sesiones {data['sessions']}   Turnos {data['turns']}"),
+               budget(data, goal)]
+    if height >= 12:
+        content.append(models(data, 1))
+    if height >= 22:
+        content.append(timeline(data, days, width))
+    if data["errors"]:
+        content.append(Text("Lectura parcial del historial", style="yellow"))
+    return Group(*content)
 
 
 def dashboard(data, days, goal, console, interactive):
@@ -207,17 +238,22 @@ def dashboard(data, days, goal, console, interactive):
     chart_width = w // 2 - 1 if wide else w
     cpu, ram, disk = pc_snapshot()
     strip = Text(f"PC   CPU {cpu:.0f}%   RAM {ram.percent:.0f}%   Disco {disk.percent:.0f}%", style=GREEN)
-    charts = [timeline(data, days, chart_width), heatmap(data["hours"], chart_width)]
-    if interactive and console.height < 30 and not wide:
-        charts = charts[:1]
+    if interactive and console.height < (23 if wide else 33):
+        return compact_dashboard(data, days, goal, strip, w, console.height)
     sections = [header(days)]
     if interactive:
         sections.append(footer())
-    sections.extend([cards(data, w, days), columns(charts, 2 if wide else 1),
-                     columns([models(data, 3), budget(data, goal)], 2 if wide else 1), strip])
+    sections.append(cards(data, w, days))
+    bottom = [columns([models(data, 3), budget(data, goal)], 2 if wide else 1)]
     if data["errors"]:
-        sections.append(Text(f"{data['errors']} archivos inaccesibles · totales parciales", style="yellow"))
-    return Group(*sections)
+        bottom.append(Text(f"{data['errors']} archivos inaccesibles · totales parciales", style="yellow"))
+    bottom.append(strip)
+    chart_height = 9
+    if wide and interactive:
+        fixed = len(console.render_lines(Group(*sections, *bottom), pad=False))
+        chart_height = max(9, console.height - fixed)
+    charts = [timeline(data, days, chart_width, chart_height), heatmap(data["hours"], chart_width, chart_height)]
+    return Group(*sections, columns(charts, 2 if wide else 1), *bottom)
 
 
 def top_memory():
@@ -229,14 +265,15 @@ def top_memory():
     return sorted(ranked, reverse=True)[:5]
 
 
-def pc_page(processes, interactive):
+def pc_page(processes, interactive, height=30):
     cpu, ram, disk = pc_snapshot()
     uptime = timedelta(seconds=int(time.time() - psutil.boot_time()))
-    table = Table(box=box.SIMPLE, expand=True, header_style=BLUE)
+    table = Table(box=None, expand=True, header_style=BLUE)
     table.add_column("Proceso")
     table.add_column("PID", justify="right")
     table.add_column("RAM (MiB)", justify="right")
-    for memory, name, pid in processes:
+    limit = max(0, height - 9) if interactive else len(processes)
+    for memory, name, pid in processes[:limit]:
         table.add_row(Text(name), str(pid), f"{memory / 1024**2:.0f}")
     sections = [heading(f"PULSO   /   PC   /   {platform.node()}"), Text(f"Encendida desde hace {uptime}"),
                 Text(f"CPU  {cpu:.0f}%   ·   {psutil.cpu_count()} procesadores lógicos"),
@@ -244,5 +281,5 @@ def pc_page(processes, interactive):
                 Text(f"Disco  {disk.percent:.0f}%   ·   {disk.free/GIB:.1f} GiB libres de {disk.total/GIB:.1f}"),
                 heading("Procesos con más RAM"), table]
     if interactive:
-        sections.append(footer())
+        sections.insert(1, footer())
     return Group(*sections)
