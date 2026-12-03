@@ -3,10 +3,14 @@ import ctypes
 import io
 import msvcrt
 import os
+import re
 from contextlib import contextmanager
 from ctypes import wintypes
 
 from rich.console import Console
+
+
+LINK_ID = re.compile(r"\x1b\]8;id=[^;]*;")
 
 
 class Screen:
@@ -16,7 +20,7 @@ class Screen:
         self.rows = ()
 
     def resize(self, columns, lines):
-        size = max(1, columns - 3), max(1, lines)
+        size = max(1, columns - 6), max(1, lines)
         if size != self.size:
             self.size = size
             self.rows = ()
@@ -28,10 +32,13 @@ class Screen:
         with self.canvas.capture() as capture:
             self.canvas.print(view, crop=True)
         height = self.size[1]
-        visible = capture.get().splitlines()[:height]
+        # Rich creates a fresh OSC 8 id on every render. Strip that optional,
+        # volatile parameter so unchanged links remain attached to their cells.
+        visible = [LINK_ID.sub("\x1b]8;;", row)
+                   for row in capture.get().splitlines()[:height]]
         rows = visible + [""] * (height - len(visible))
         # Absolute cursor positions avoid the implicit scroll caused by a final LF.
-        parts = [f"\x1b[{i + 1};1H  {line}\x1b[K" for i, line in enumerate(rows)
+        parts = [f"\x1b[{i + 1};1H   {line}\x1b[K" for i, line in enumerate(rows)
                  if not self.rows or line != self.rows[i]]
         if parts:
             self.write("".join(parts))

@@ -1,11 +1,11 @@
-"""Pulso · monitor de Windows y del uso local de OpenAI Codex."""
+"""Pulso · monitor de Windows y del uso local de agentes de IA (Codex y Claude Code)."""
 import argparse
 import json
 import msvcrt
-import os
+import random
 import sys
-import tempfile
 import time
+from collections import deque
 from pathlib import Path
 
 import psutil
@@ -13,29 +13,13 @@ from rich.console import Console
 from screen import terminal_screen, viewport
 
 from usage import Usage
-from views import PERIODS, activity_page, dashboard, pc_page, top_memory
+from views import PERIODS, dashboard, nvidia_percent, pc_page, pc_snapshot, top_memory
 
 
-CONFIG = Path(os.environ["LOCALAPPDATA"]) / "Pulso" / "config.json"
-
-
-def put_goal(value):
-    if value < 0:
-        raise ValueError("La meta debe ser cero o positiva.")
-    CONFIG.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile("w", dir=CONFIG.parent, delete=False, encoding="utf-8") as f:
-        json.dump({"meta_mensual": value}, f)
-    os.replace(f.name, CONFIG)
-
-
-def get_goal():
-    if not CONFIG.exists():
-        return 0
-    with CONFIG.open(encoding="utf-8") as f:
-        value = json.load(f)["meta_mensual"]
-    if type(value) is not int or value < 0:
-        raise ValueError("Meta mensual inválida en config.json")
-    return value
+def random_sprite():
+    """One of the bundled sprites, as its name and pixel rows."""
+    with Path(__file__).with_name("pokemon.json").open(encoding="utf-8") as f:
+        return random.choice(list(json.load(f).items()))
 
 
 def read_key():
@@ -47,49 +31,40 @@ def read_key():
     return ""
 
 
-def edit_goal(console, goal):
-    raw = console.input("Meta mensual en tokens (0 quita la meta, Enter cancela): ").strip()
-    if not raw:
-        return goal
-    try:
-        value = int(raw)
-        put_goal(value)
-        return value
-    except ValueError:
-        console.input("Escribe un entero positivo o cero. Pulsa Enter para volver.")
-        return goal
-
-
 class Monitor:
     def __init__(self, console, days, pc):
         self.console = console
         self.days = days
         self.page = "pc" if pc else "ia"
-        self.goal = get_goal()
         self.usage = Usage()
         self.scan_at = 0
+        self.system_at = 0
+        self.system = deque(maxlen=60)
+        self.sprite = random_sprite()
 
     def render(self, interactive, canvas=None):
         canvas = canvas or self.console
-        if time.monotonic() >= self.scan_at:
+        now = time.monotonic()
+        if now >= self.system_at:
+            cpu, ram, disk = pc_snapshot()
+            self.system.append((cpu, ram.percent, disk.percent, nvidia_percent()))
+            self.system_at = now + 1
+        if now >= self.scan_at:
             if self.page == "pc":
                 self.processes = top_memory()
             else:
                 self.usage.refresh()
                 self.report = self.usage.summary(self.days)
-            self.scan_at = time.monotonic() + 5
+            self.scan_at = now + 5
         if self.page == "pc":
-            return pc_page(self.processes, interactive, canvas.height)
-        if self.page == "hours":
-            return activity_page(self.report, self.days, canvas.width, canvas.height)
-        return dashboard(self.report, self.days, self.goal, canvas, interactive)
+            return pc_page(self.processes, interactive, canvas.height, canvas.width)
+        return dashboard(self.report, self.days, canvas, interactive, self.sprite, self.system)
 
     def navigate(self, key):
         if key in PERIODS:
             self.days = PERIODS[key]
-        elif key in ("p", "h"):
-            target = {"p": "pc", "h": "hours"}[key]
-            self.page = "ia" if self.page == target else target
+        elif key == "p":
+            self.page = "ia" if self.page == "pc" else "pc"
         else:
             return
         self.scan_at = 0
@@ -100,8 +75,8 @@ class Monitor:
                 screen.resize(*viewport(self.console.file))
                 screen.paint(self.render(True, screen.canvas))
                 key = read_key()
-                if key in ("m", "q", "\x1b"):
-                    return key
+                if key in ("q", "\x1b"):
+                    return
                 self.navigate(key)
 
 
@@ -111,9 +86,8 @@ def run(console, days, once, pc=False):
     time.sleep(0.2)
     if once:
         console.print(monitor.render(False))
-        return
-    while monitor.watch() == "m":
-        monitor.goal = edit_goal(console, monitor.goal)
+    else:
+        monitor.watch()
 
 
 def main():
@@ -121,13 +95,8 @@ def main():
     parser.add_argument("--dias", type=int, choices=(7, 30, 90, 0), default=30,
                         help="período en días (0 = todo)")
     parser.add_argument("--resumen", action="store_true", help="imprime una captura y sale")
-    parser.add_argument("--meta", type=int, help="guarda la meta mensual de tokens (0 la desactiva)")
     parser.add_argument("--pc", action="store_true", help="abre la vista de hardware y procesos")
     args = parser.parse_args()
-    if args.meta is not None:
-        if args.meta < 0:
-            parser.error("--meta requiere un entero positivo o cero")
-        put_goal(args.meta)
     # Windows pipes often default to a legacy encoding that cannot represent the chart.
     if not sys.stdout.isatty():
         sys.stdout.reconfigure(encoding="utf-8")
