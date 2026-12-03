@@ -1,41 +1,113 @@
 # Pulso
 
-Monitor de consola para Windows. Muestra el uso de CPU, memoria y disco del sistema, junto con el consumo de OpenAI registrado por Codex en esta PC.
+Monitor de consola para Windows que combina métricas de CPU, memoria, disco y GPU con el consumo local de agentes de IA registrado por Codex y Claude Code.
 
-Ejecuta `pulso` en Warp o PowerShell. Usa **1**, **2**, **3** o **4** para cambiar entre 7 días, 30 días, 90 días y todo el historial. **M** cambia la meta mensual. **Q** o **Esc** cierra el panel.
+Pulso funciona sin red: lee los archivos que ya existen en el equipo, agrega su consumo por período y dibuja un panel adaptable para terminales de fondo oscuro con color verdadero.
 
-**P** alterna entre el panel y la vista de PC, que incluye hasta doce procesos ordenados por RAM. **H** abre o cierra el mapa horario ampliado. Los dos gráficos se muestran lado a lado en ventanas de al menos 84 columnas. En ventanas pequeñas, **H** permite ver el mapa completo.
+## Clonar y ejecutar
 
-Un resumen sin tarjetas abre el período con tokens de entrada y su porcentaje servido desde caché, tokens de salida con el promedio por turno, tareas (sesiones con consumo) y tiempo de agente. Las cuatro cifras comparten el mismo lenguaje de filas y líneas finas de Proyectos y Modelos, e indican la variación frente al período anterior cuando hay registros y una base mayor que cero. El tiempo de agente suma, por turno, lo transcurrido entre su inicio y su último reporte de tokens.
+Requisitos:
 
-En "Tokens por día" las barras de entrada suben desde la línea base y las de salida cuelgan de ella, cada serie con su propia escala y su pico a la izquierda. El mapa agrupa la suma de tokens de entrada y salida por día de semana y hora local, con una escala de color de raíz cuadrada que va de azul a amarillo. "Modelos" muestra el reparto del consumo en una línea apilada y, por modelo, entrada, salida y tareas. En la meta mensual, la marca vertical señala cuánto del mes ha transcurrido.
+- Windows 10 u 11.
+- Git.
+- Python 3.11 o posterior.
+- PowerShell, Warp u otra terminal compatible con ANSI y color verdadero.
 
-Proyectos incluye únicamente sesiones ejecutadas dentro de repositorios Git locales. Usa el nombre del remoto `origin` cuando existe —por ejemplo, el nombre real del repositorio de GitHub— y deja fuera carpetas sueltas de documentos. Los nombres subrayados son enlaces a la raíz local: en terminales compatibles, `Ctrl+clic` abre la carpeta. Si varias rutas comparten el mismo nombre, Pulso omite el enlace para no abrir una ubicación ambigua.
+En PowerShell:
 
-En ventanas de al menos 84 columnas, cada ejecución muestra en la esquina superior izquierda un Pokémon elegido al azar entre los 151 de `pokemon.json`. Son los iconos de la séptima generación del repositorio de sprites de PokeAPI, convertidos a filas con paleta. Los personajes pertenecen a Nintendo, Game Freak y Creatures.
-
-Los colores están pensados para un terminal de fondo oscuro con color verdadero.
-
-El modo interactivo deja una fila libre arriba y tres columnas de margen a cada lado. La fecha y los filtros de período ocupan filas distintas. Tokens, Agentes, Proyectos y Modelos mantienen separación visual entre secciones. En el pie, CPU, RAM y la primera GPU NVIDIA conservan un historial móvil de 60 segundos con escala fija de 0 a 100%; el disco del sistema usa una barra de capacidad estática. Cada métrica separa su porcentaje de una segunda línea descriptiva: modelo de CPU, capacidad y generación DDR de la RAM, modelo de GPU, y espacio usado frente al total del disco. La GPU se consulta mediante `nvidia-smi` y muestra un guion cuando no está disponible.
-
-~~~powershell
-pulso --resumen
-pulso --dias 7
-pulso --pc
-pulso --meta 5000000 --resumen
-pulso --meta 0 --resumen
-~~~
-
-La meta suma entrada y salida del mes calendario local. La caché ya forma parte de la entrada. La meta sirve para seguimiento personal y no bloquea peticiones. La cuota de Codex aparece con la hora de su último reporte. Se marca cuando la ventana ya venció.
-
-El programa lee los eventos de uso de `sessions` y `archived_sessions` en `CODEX_HOME` o en `%USERPROFILE%\.codex`. Las sesiones cuentan cuando tienen consumo en el período. Los turnos se cuentan por identificador disponible. El historial refleja los archivos presentes en este equipo. La facturación de la API de OpenAI y los chats de la web quedan fuera de este cálculo. El programa funciona sin red y guarda la meta en `%LOCALAPPDATA%\Pulso\config.json`.
-
-## Ejecutar desde el código fuente
-
-Con Python 3.11 o posterior en Windows, abre PowerShell en la carpeta del proyecto y ejecuta
-
-~~~powershell
+```powershell
+git clone https://github.com/JosseJuventino/pulso.git
+cd pulso
 py -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\pulso.cmd
-~~~
+```
+
+No es necesario activar el entorno virtual: `pulso.cmd` usa directamente `.venv\Scripts\python.exe`.
+
+## Uso
+
+En el panel interactivo:
+
+- `1`, `2`, `3` y `4` cambian entre 7 días, 30 días, 90 días y todo el historial.
+- `P` alterna entre la actividad de agentes y la vista de hardware y procesos.
+- `Q` o `Esc` cierran el panel.
+- En terminales compatibles, `Ctrl+clic` abre la carpeta de un proyecto subrayado.
+
+También se puede imprimir una captura y salir:
+
+```powershell
+.\pulso.cmd --resumen
+.\pulso.cmd --dias 7 --resumen
+.\pulso.cmd --pc --resumen
+```
+
+`--dias` acepta `7`, `30`, `90` o `0`; el valor `0` incluye todo el historial disponible.
+
+### Datos que lee
+
+- Codex: `sessions` y `archived_sessions` dentro de `CODEX_HOME` o `%USERPROFILE%\.codex`.
+- Claude Code: `projects` dentro de `CLAUDE_CONFIG_DIR` o `%USERPROFILE%\.claude`.
+- Proyectos: el repositorio Git padre de cada sesión y, cuando existe, el nombre del remoto `origin`.
+- PC: `psutil` para CPU, memoria, disco y procesos; `nvidia-smi` para la primera GPU NVIDIA.
+
+La caché ya forma parte de los tokens de entrada. El historial refleja únicamente los archivos locales: no incluye facturación de la API ni conversaciones de la web. Si `nvidia-smi` no está disponible, la GPU aparece sin datos.
+
+## Arquitectura
+
+[Abrir el diagrama autocontenido](docs/architecture.html).
+
+![Arquitectura de Pulso](docs/architecture.png)
+
+El flujo principal es: archivos JSONL → `usage.py` → `pulso.py` → `views.py` → `screen.py` → terminal. Las métricas de Windows entran en paralelo durante el ciclo de actualización.
+
+## Desarrollar nuevas funcionalidades
+
+### Preparar una rama
+
+```powershell
+git switch -c feature/nombre-corto
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m unittest discover -s . -p "test_*.py"
+```
+
+### Elegir el punto de cambio
+
+| Archivo | Responsabilidad | Cámbialo cuando… |
+|---|---|---|
+| `usage.py` | Descubrimiento, lectura incremental y agregación de sesiones | agregues una fuente, métrica o agrupación de uso |
+| `pulso.py` | CLI, ciclo de actualización, navegación y estado | agregues una opción, tecla, página o dato compartido |
+| `views.py` | Composición visual, gráficas y métricas de la PC | cambies contenido, formato o disposición del panel |
+| `screen.py` | Lienzo ANSI, redimensionado y repintado diferencial | cambies el comportamiento de pantalla de bajo nivel |
+| `test_pulso.py` | Casos de uso, lectores, CLI y vistas | cambies comportamiento funcional |
+| `test_screen.py` | Límites de terminal, enlaces y repintado | cambies presentación o manejo de pantalla |
+
+### Flujo recomendado
+
+1. Añade o ajusta una prueba que describa el comportamiento nuevo.
+2. Implementa el cambio en el módulo responsable y evita mezclar lectura, agregación y presentación.
+3. Ejecuta toda la suite:
+
+   ```powershell
+   .\.venv\Scripts\python.exe -m unittest discover -s . -p "test_*.py"
+   ```
+
+4. Comprueba una salida no interactiva:
+
+   ```powershell
+   .\pulso.cmd --dias 7 --resumen
+   .\pulso.cmd --pc --resumen
+   ```
+
+5. Recorre el panel en una terminal real y prueba al menos un ancho estrecho y uno amplio, las teclas `1`–`4`, `P`, `Q` y el redimensionado de la ventana.
+
+### Reglas que conviene preservar
+
+- Mantén la aplicación sin llamadas de red.
+- Usa fechas locales al asignar eventos a un día.
+- Conserva la lectura incremental: un refresco no debe volver a contar eventos ya procesados.
+- Aísla las pruebas de los historiales reales pasando una raíz temporal a `Usage`.
+- Verifica que las vistas no excedan el ancho ni la altura de la terminal.
+- No conviertas `nvidia-smi` en requisito: la integración de GPU debe seguir siendo opcional.
+
+Al terminar, actualiza este README y el [diagrama de arquitectura](docs/architecture.html) si cambió el flujo entre módulos o fuentes de datos.

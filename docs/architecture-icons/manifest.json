@@ -1,0 +1,60 @@
+{
+  "python": {
+    "source": "svgl",
+    "url": "https://svgl.app/library/python.svg",
+    "file": "python.svg",
+    "bytes": 1126
+  },
+  "windows": {
+    "source": "svgl",
+    "url": "https://svgl.app/library/windows.svg",
+    "file": "windows.svg",
+    "bytes": 297
+  },
+  "openai": {
+    "source": "svgl",
+    "url": "https://svgl.app/library/openai.svg",
+    "file": "openai.svg",
+    "bytes": 2430,
+    "dark_file": "openai_dark.svg",
+    "dark_url": "https://svgl.app/library/openai_dark.svg"
+  },
+  "claude": {
+    "source": "devicon",
+    "url": "https://raw.githubusercontent.com/devicons/devicon/master/icons/claude/claude-original.svg",
+    "file": "claude.svg",
+    "bytes": 1835
+  },
+  "nvidia": {
+    "source": "svgl",
+    "url": "https://svgl.app/library/nvidia-icon-light.svg",
+    "file": "nvidia.svg",
+    "bytes": 2468,
+    "dark_file": "nvidia_dark.svg",
+    "dark_url": "https://svgl.app/library/nvidia-icon-dark.svg"
+  },
+  "git": {
+    "source": "svgl",
+    "url": "https://svgl.app/library/git.svg",
+    "file": "git.svg",
+    "bytes": 484
+  },
+  "json": {
+    "source": "lucide",
+    "url": "https://cdn.jsdelivr.net/npm/lucide-static/icons/file-json.svg",
+    "file": "json.svg",
+    "bytes": 616
+  },
+  "terminal": {
+    "source": "lucide",
+    "url": "https://cdn.jsdelivr.net/npm/lucide-static/icons/terminal.svg",
+    "file": "terminal.svg",
+    "bytes": 337
+  },
+  "metrics": {
+    "source": "lucide",
+    "url": "https://cdn.jsdelivr.net/npm/lucide-static/icons/activity.svg",
+    "file": "metrics.svg",
+    "bytes": 422
+  }
+}
